@@ -1,44 +1,54 @@
-# Mini AI Agent — Customer Data Router
+# Mini AI Agent — Customer Data Assistant
 
-A small, local AI agent built for learning purposes using Ollama + Qwen2.5 (1.5B, runs fully offline/local, no internet/API calls).
+A small, local AI agent that answers questions about a customer dataset (`customers.csv`) using a local LLM (Ollama + Qwen) to decide which tool to call — not to do the counting or math itself.
 
-## What it does
+All data in this project is 100% fake/sample data, used only for learning. No real company data is used anywhere in this repository.
 
-Given a plain-language question about customer data (e.g. "which customers are open?", "total amount kitna hai?"),
-the agent:
-1. Uses a local LLM (Qwen2.5:1.5b via Ollama) only to **decide which tool to run** — it never does the actual counting/math itself.
-2. Runs a deterministic Python function (the real "tool") to read `customers.csv` and compute the exact answer.
-3. If the question doesn't match any tool, the model is explicitly instructed to say "none" rather than guess — this was added after testing showed small models will otherwise force a wrong answer onto unrelated questions.
+## How it works
 
-## Why built this way (lessons learned)
+The agent has exactly 3 deterministic tools, each backed by plain Python (not the model):
+- **open** — lists/counts customers with status "Open"
+- **highvalue** — finds customers above a given amount
+- **total** — sums the total amount across all customers
 
-- **Never let a small LLM do counting, filtering or math** — it hallucinates or misses items. Python does all of that; the model only phrases results or picks a tool.
-- **A router needs an explicit "I don't know" option** — without one, a small model will always force-pick one of the given choices, even for unrelated questions.
-- **Few-shot examples in the prompt fix small-model routing accuracy far more than strict rules alone** — adding 2-3 sample Q→tool pairs per tool noticeably reduced misrouting on typos and ambiguous phrasing.
-- Always keep a verification step that prints the deterministic numbers separately from the model's natural-language sentence — never trust the model's own stated numbers.
+A small local LLM acts only as a **router**: given a question, it picks one of `open`, `highvalue`, `total`, or `none` (when the question is unrelated or unclear). The model never counts, filters, or does math itself — it only decides which tool to call.
 
-## Setup
+## Key lessons learned
+
+- **Never trust a small model to count or calculate.** Python tools do the real work; the model only routes.
+- **Few-shot examples matter a lot.** Giving 2–3 worked examples per category in the prompt made routing far more accurate than rules alone — especially on typos and mixed Hindi-English phrasing.
+- **Always keep a "none" escape hatch.** When a question doesn't clearly match a tool, the model should say so rather than guess — this is safer than forcing an answer.
+- **Read-only safety matters.** The agent must never be able to modify or delete the source data.
+
+## Safety
+
+`customers.csv` is locked read-only at the OS level (`chmod 444`), and `agent.py` runs a code-level check (`verify_read_only()`) before starting, confirming the file cannot be modified or deleted by the agent. To edit the data yourself, temporarily restore write access with `chmod 644 customers.csv`, then set it back to `chmod 444` afterward.
+
+## Running it
 
 ```bash
 python3 -m venv venv
 source venv/bin/activate
 pip install ollama
-
-# install Ollama (if not already): https://ollama.com
-ollama pull qwen2.5:1.5b
-```
-
-## Run
-
-```bash
+ollama pull qwen2.5:1.5b   # or whichever model you're using
 python3 agent.py
 ```
-Then type a question, e.g. `kaunse customers open hain?` or `total amount kitna hai?`
 
-## Data
+## Kaggle GPU Test (kaggle-gpu-test/)
 
-`customers.csv` is 100% fake/sample data generated for this exercise — no real company data, names or identifiers are used anywhere in this repo.
+A notebook testing a larger local LLM (Qwen2.5 7B) on Kaggle's free GPU (2x T4), using only fake data — separate from the main agent above.
 
-## Status
+What it does:
+1. Runs Ollama with Qwen2.5 7B on GPU.
+2. Compares tool routing against the small 1.5B model used in the main agent.
+3. Generates 3 fake business-document PDFs (quotation, invoice, delivery note).
+4. Extracts text from the PDFs, then degrades them (rotate + blur, like a scanned copy) and reads them back with OCR.
+5. Asks the model to classify each document's type.
 
-Learning project — not production code. Next planned steps: making the agent read-only/sandboxed, adding output validation, and testing with a larger model on GPU (Kaggle/Colab) for comparison.
+Lessons:
+- The 7B model routes questions more reliably than the 1.5B one, but not perfectly.
+- OCR on degraded scans breaks fine details (dates, amounts, addresses), but document titles often survive.
+- Document type was correctly identified in all 3 cases — even on degraded OCR text — but 3 files is a small sample, a hint not proof.
+- Real-world use still needs a hand-checked sample before trusting any accuracy number.
+
+No real company data is used anywhere in this folder — company names, customers and amounts are all fictional.
